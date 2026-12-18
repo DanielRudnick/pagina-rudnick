@@ -1251,8 +1251,7 @@ counters.forEach(c => observer.observe(c));
 </script>
 
 <script>
-  // Cole aqui a URL /exec publicada pelo Google Apps Script.
-  const FORM_ENDPOINT = 'https://script.google.com/macros/s/AKfycbwd5YucVKD9FzQ9Vo8sMbigMcBxvbnaaQBTDwuG3k2f9u-fcJUhvgfNEUaJPT0XKPZM/exec';
+  const FORM_ENDPOINT = '/api/lead';
   const leadForm = document.querySelector('#lead-form');
   const leadStatus = document.querySelector('#lead-status');
 
@@ -1270,10 +1269,14 @@ counters.forEach(c => observer.observe(c));
     }
     const submitButton = leadForm.querySelector('[type="submit"]');
     const values = Object.fromEntries(new FormData(leadForm));
+    const query = new URLSearchParams(window.location.search);
+    for (const key of ['utm_source','utm_medium','utm_campaign','utm_content','utm_term']) {
+      if (query.has(key)) values[key] = query.get(key).slice(0,180);
+    }
     submitButton.disabled = true;
     setLeadStatus('Enviando suas informações…');
     try {
-      const response = await fetch(FORM_ENDPOINT, {method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(values)});
+      const response = await fetch(FORM_ENDPOINT, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(values)});
       const result = await response.json();
       if (!response.ok || !result.ok) throw new Error(result.error || 'Não foi possível enviar agora.');
       window.location.assign('obrigado.html');
