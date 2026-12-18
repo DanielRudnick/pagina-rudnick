@@ -42,26 +42,23 @@ export async function onRequestPost({request,env}) {
   }
   const ref = crypto.randomUUID();
   const attribution = Object.fromEntries(UTM_KEYS.map(k=>[k,clean(input[k],180)]).filter(([,v])=>v));
-  // Preserve the current collection even if CRM is disabled or temporarily down.
-  try {
-    const result=await fetch(SHEET_ENDPOINT,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({name:safeSheet(name),phone:rawPhone.startsWith('+')?phone:safeSheet(rawPhone),email:safeSheet(email),revenue,improvement:safeSheet(improvement)}),signal:AbortSignal.timeout(11000)});
-    if(!result.ok || (await result.json()).ok!==true) throw Error('sheet');
-  } catch {
-    console.warn(JSON.stringify({type:'rd_form',ref,sheet:'not_confirmed'}));
-    return json(503,{ok:false,error:'Não conseguimos confirmar o envio. Tente novamente ou chame a equipe pelo WhatsApp.'});
-  }
   const token = env.RD_CRM_SITE_WEBHOOK_TOKEN;
-  if(!/^[0-9a-f]{32,64}$/.test(token || '')) {
-    console.warn(JSON.stringify({type:'rd_form',ref,crm:'not_configured'}));
-    return json(200,{ok:true});
+  let crm = 'not_configured';
+  if (/^[0-9a-f]{32,64}$/.test(token || '')) {
+    try {
+      const response=await fetch(CRM_ENDPOINT,{method:'POST',headers:{'Content-Type':'application/json','x-webhook-token':token},body:JSON.stringify({name,phone,email,faixa_de_faturamento:revenue,o_que_quer_melhorar:improvement,origem:'Site Rudnick Digital',site_lead_ref:ref,...attribution}),redirect:'manual',signal:AbortSignal.timeout(9000)});
+      const data=await response.json().catch(()=>null);
+      crm = response.ok && data?.ok===true && ['created','updated'].includes(data.lead) ? 'received' : 'http_'+response.status;
+    } catch(e) {
+      crm = e?.name==='TimeoutError' || e?.name==='AbortError' ? 'timeout' : 'network_error';
+    }
   }
+  let sheet = 'not_confirmed';
   try {
-    const response=await fetch(CRM_ENDPOINT,{method:'POST',headers:{'Content-Type':'application/json','x-webhook-token':token},body:JSON.stringify({name,phone,email,faixa_de_faturamento:revenue,o_que_quer_melhorar:improvement,origem:'Site Rudnick Digital',site_lead_ref:ref,...attribution}),redirect:'error',signal:AbortSignal.timeout(13000)});
-    const data=await response.json();
-    if (!response.ok || data.ok!==true || !['created','updated'].includes(data.lead)) throw Error('crm');
-    console.info(JSON.stringify({type:'rd_form',ref,crm:'received',lead:data.lead}));
-  } catch {
-    console.warn(JSON.stringify({type:'rd_form',ref,crm:'not_confirmed',sheet:'saved'}));
-  }
-  return json(200,{ok:true});
+    const result=await fetch(SHEET_ENDPOINT,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({name:safeSheet(name),phone:rawPhone.startsWith('+')?phone:safeSheet(rawPhone),email:safeSheet(email),revenue,improvement:safeSheet(improvement)}),signal:AbortSignal.timeout(9500)});
+    if(result.ok && (await result.json()).ok===true) sheet='saved';
+  } catch { /* success is determined by the confirmed receipt below */ }
+  console.info(JSON.stringify({type:'rd_form',ref,crm,sheet}));
+  if(crm==='received'||sheet==='saved') return json(200,{ok:true,crmReceived:crm==='received'});
+  return json(503,{ok:false,error:'Não conseguimos confirmar o envio. Tente novamente ou chame a equipe pelo WhatsApp.'});
 }
